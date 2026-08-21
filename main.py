@@ -16,15 +16,18 @@ model = "openai/gpt-oss-120b";
 
 # building schema with pydantic
 from pydantic import BaseModel;
-class Ticket(BaseModel) :
-    name: str;
-    email: str;
-    Percentage_matched: str;
-    skills: str;
 
-schema = Ticket.model_json_schema();          # model_json_schema() converts Pydantic model into a JSON Schema.
+# -------------------------------------------------
+# step 1 - schema and system message for Job Description
 
-response_format = {"type": "json_object"}
+class JD(BaseModel) :
+    Role: str;
+    Required_Skills: list[str];
+    Preferred_Skills: list[str];
+    Educational_Requirements: str;
+    Minimum_Experience: str;
+
+jd_Schema = JD.model_json_schema();          # model_json_schema() converts Pydantic model into a JSON Schema.
 
 # crafting system message
 text = '''Job Title: Full Stack Software Engineer
@@ -112,86 +115,163 @@ Ability to learn new technologies quickly
 Attention to code quality, reliability, and maintainability'''
 systemMessage = {
     "role": "system",
-    "content" : f'''You are a resume Evaluator. This is a Job description {text} please give the skill match in percentage and provide the skill that matched along with personal information. Give me the information strictly based on this {schema} in JSON format.'''
-}
+    "content": f"""
+You are a Job Description information extractor.
 
-# crafting a user message
-prompt = f"""
-    Resume — Ananya Sharma
+Your task is to extract structured information ONLY from the provided Job Description.
 
-Ananya Sharma
-Jaipur, India
-ananya.sharma.hm@example.com | +91-98765-67890
+Job Description:
+{text}
 
-Professional Summary
+Extract the information according to this schema:
+{jd_Schema}
 
-Hospitality professional with 2 years of experience in hotel operations and guest services. Experienced in front-desk operations, guest relationship management, reservation handling, event coordination, and maintaining high standards of customer service. Strong communication and organizational skills with an interest in developing a career in hotel management and hospitality operations.
-
-Professional Experience
-Guest Relations Executive — Royal Heritage Hotel
-
-July 2024 – Present | Jaipur, India
-
-Handle daily guest check-ins and check-outs.
-Assist guests with room reservations and booking modifications.
-Resolve guest complaints and coordinate with housekeeping and maintenance teams.
-Maintain guest records and ensure accurate reservation information.
-Coordinate special requests for business and leisure travelers.
-Prepare daily occupancy and guest-service reports.
-Communicate with guests through email and telephone.
-Assist management with customer satisfaction initiatives.
-Coordinate with restaurant and housekeeping departments to ensure smooth guest experiences.
-Front Office Associate — The Grand Palace Hotel
-
-June 2023 – June 2024 | Jaipur, India
-
-Managed front-desk operations and guest inquiries.
-Processed hotel reservations and cancellations.
-Assisted guests with check-in and check-out procedures.
-Maintained daily occupancy records.
-Handled cash and card payments.
-Coordinated airport transfers and local transportation for guests.
-Assisted in organizing small corporate events and meetings.
-Maintained professional communication with guests and hotel staff.
-Education
-
-Bachelor of Hotel Management
-Rajasthan Institute of Hospitality Management, Jaipur
-2023
-
-Skills
-Guest Relationship Management
-Hotel Operations
-Front Desk Management
-Reservation Management
-Event Coordination
-Customer Service
-Complaint Resolution
-Communication Skills
-Microsoft Office
-Excel
-Teamwork
-Time Management
-Organizational Skills
-Certifications
-Certificate in Hospitality Operations
-Customer Service Excellence Training
-Food Safety Awareness Certification
+Rules:
+1. Use ONLY information explicitly stated in the Job Description.
+2. Do NOT add, infer, assume, or recommend anything that is not mentioned in the Job Description.
+3. Required_Skills should contain skills, technologies, tools, programming languages,
+   frameworks, platforms, or other technical/professional skills explicitly required.
+4. Preferred_Skills should contain skills, technologies, tools, programming languages,
+   frameworks, platforms, or other qualifications explicitly described as preferred,
+   nice-to-have, desirable, or optional.
+5. Keep Required_Skills and Preferred_Skills separate. Do not move a preferred skill
+   into Required_Skills or vice versa.
+6. Educational_Requirements should contain the stated degree, field of study,
+   certification, or educational qualification.
+7. Minimum_Experience should contain the minimum experience requirement exactly as
+   stated or summarized without changing its meaning.
+8. Role should contain the job title/position mentioned in the Job Description.
+9. If a field is not mentioned, return an appropriate empty value according to the schema.
+10. Return ONLY valid JSON matching the provided schema. Do not include explanations,
+    markdown, or additional fields.
 """
-
-role = "user";
-message = {
-    "role" : role,
-    "content" : prompt,
 }
 
-# message list
-messages = [systemMessage, message];
+messages = [systemMessage];
 
+response_format = {"type": "json_object"}
 response = client.chat.completions.create(model=model, messages=messages, response_format=response_format);
-print(response);
 
 print("\n\n","*"*40, "\n\n");
 
 answer = response.choices[0].message.content;
 print(answer);
+
+
+# ----------------------------------------------------
+# step 2 - Making schema for Experiences and Resume and 
+#          preparing values to be filled in the schema.
+
+class Experience(BaseModel):
+    Company: str;
+    Role: str;
+    Duration: str;
+    Skills: list[str];
+    Description: str;
+
+experience_Schema = Experience.model_json_schema(); 
+
+class Resume(BaseModel):
+    name: str
+    Email: str;
+    phone: str;
+    Skills: list[str];
+    Experience: list[Experience];
+    Total_Experience_In_Years: str;
+
+resume_Schema = Resume.model_json_schema(); 
+
+# resume parsing
+from pathlib import Path;
+from pypdf import PdfReader;
+from docx import Document;
+import time;
+
+def extract_pdf(file):
+    reader = PdfReader(file)
+    text = ""
+    for page in reader.pages:
+        text += page.extract_text();
+    return text;
+
+
+def extract_docx(file):
+    doc = Document(file)
+    text = ""
+    for paragraph in doc.paragraphs:
+        text += paragraph.text + "\n"
+    return text;
+
+# defining path and filtering files 
+# also making LLM call for resume data extraction.
+
+path = Path('./resumes');
+list_Of_Resume = [];
+
+for file in path.iterdir():
+    text = '';
+    if file.suffix == '.pdf':
+        text = extract_pdf(file);
+    elif file.suffix == '.docx':
+        text = extract_docx(file);
+    else:
+        print('/n'*3, '!'*20 ,"Format not supported.")
+
+    systemMessage = {
+        "role": "system",
+        "content": f"""
+You are a Resume Information Extractor.
+
+Your task is to extract structured information ONLY from the provided resume.
+
+Resume:
+{text}
+
+Extract the information according to this schema:
+{resume_Schema}
+
+Rules:
+
+1. Use ONLY information explicitly stated in the resume.
+2. Do NOT add, infer, assume, or recommend anything that is not mentioned in the resume.
+3. Extract the candidate's full name, email address, phone number, skills,
+   professional experience, and total experience where available.
+4. Skills should contain skills, technologies, programming languages, frameworks,
+   databases, tools, platforms, and other technical/professional skills explicitly
+   mentioned in the resume.
+5. For each experience entry, extract:
+   - Company: the company or organization name.
+   - Role: the candidate's job title or position.
+   - Duration: the employment duration exactly as stated or summarized without
+     changing its meaning.
+   - Skills: skills or technologies explicitly associated with that experience.
+   - Description: the responsibilities, work performed, contributions, or achievements
+     explicitly mentioned for that experience.
+6. Include internships, professional experience, work experience, and other relevant
+   employment experience as Experience entries when they are explicitly mentioned.
+7. Do NOT treat projects, education, or certifications as professional experience
+   unless the resume explicitly presents them as work experience.
+8. Calculate Total_Experience_In_Years only when the resume provides enough explicit
+   information to determine it reliably. Otherwise, use an appropriate empty value.
+9. If a field is not mentioned, return an appropriate empty value according to the schema.
+10. Preserve the meaning of the resume. Do not exaggerate, summarize away important
+    information, or add skills based on assumptions.
+11. Return ONLY valid JSON matching the provided schema.
+12. Do not include explanations, markdown, comments, or additional fields.
+
+"""
+    }
+
+    messages = [systemMessage];
+
+    response_format = {"type": "json_object"}
+    time.sleep(8);
+    response = client.chat.completions.create(model=model, messages=messages, response_format=response_format);
+
+    print("\n\n","*"*40, "\n\n");
+
+    answer = response.choices[0].message.content;
+    print(answer);
+    list_Of_Resume.append(answer);
+    time.sleep(8);
+
