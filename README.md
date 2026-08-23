@@ -51,22 +51,22 @@ This separation makes the scoring process more transparent and controllable.
 ## Architecture
 
 ```text
-                    Job Description
-                           |
-                           v
-                  +----------------+
-                  |   LLM Parser   |
-                  +----------------+
-                           |
-                           v
-                  +----------------+
-                  | Pydantic JD    |
-                  | Schema         |
-                  +----------------+
-                           |
-                           |
-Resume Files               |
-(PDF / DOCX)               |
+                     Job Description
+                            |
+                            v
+                   +----------------+
+                   |   LLM Parser   |
+                   +----------------+
+                            |
+                            v
+                   +----------------+
+                   | Pydantic JD    |
+                   | Schema         |
+                   +----------------+
+                            |
+                            |
+Resume Files                |
+(PDF / DOCX)                |
       |                     |
       v                     |
 +-------------+             |
